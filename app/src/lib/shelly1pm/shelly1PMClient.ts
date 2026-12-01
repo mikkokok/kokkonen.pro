@@ -5,6 +5,18 @@ import {
   Shelly1PMRelaySettingsResponse,
   shelly1PMRelaySettingsResponseSchema,
 } from './validation/shelly1PMRelaySettingsResponse';
+import {
+  Shelly1PMOneTimeSchedule,
+  shelly1PMOneTimeScheduleSchema,
+} from './validation/shelly1PMOneTimeSchedule';
+
+export type Shelly1PMScheduleRequest =
+  | {oneTime: true; executeAt: string; turnOn: boolean}
+  | {oneTime: false; schedule: string};
+
+export type Shelly1PMScheduleCreateResponse =
+  | {kind: 'oneTime'; schedule: Shelly1PMOneTimeSchedule}
+  | {kind: 'recurring'; settings: Shelly1PMRelaySettingsResponse};
 
 export class Shelly1PMClient {
   private baseUrl: string;
@@ -25,6 +37,55 @@ export class Shelly1PMClient {
     await handleFetch(request);
   }
 
+  public async createSchedule(
+    deviceName: Shelly1PMDeviceName,
+    scheduleRequest: Shelly1PMScheduleRequest
+  ): Promise<Shelly1PMScheduleCreateResponse> {
+    const request = new Request(`${this.deviceUrl(deviceName)}/schedules`, {
+      method: 'POST',
+      body: JSON.stringify(scheduleRequest),
+    });
+    const response = await handleFetch(request);
+
+    if (scheduleRequest.oneTime) {
+      return {
+        kind: 'oneTime',
+        schedule: shelly1PMOneTimeScheduleSchema.parse(await response.json()),
+      };
+    }
+
+    return {
+      kind: 'recurring',
+      settings: shelly1PMRelaySettingsResponseSchema.parse(await response.json()),
+    };
+  }
+
+  public async getOneTimeSchedules(deviceName: Shelly1PMDeviceName): Promise<Shelly1PMOneTimeSchedule[]> {
+    const request = new Request(`${this.deviceUrl(deviceName)}/one-time-schedules`, {method: 'GET'});
+    const response = await handleFetch(request);
+    return shelly1PMOneTimeScheduleSchema.array().parse(await response.json());
+  }
+
+  public async getOneTimeSchedule(
+    deviceName: Shelly1PMDeviceName,
+    scheduleId: string
+  ): Promise<Shelly1PMOneTimeSchedule> {
+    const request = new Request(
+      `${this.deviceUrl(deviceName)}/one-time-schedules/${encodeURIComponent(scheduleId)}`,
+      {method: 'GET'}
+    );
+    const response = await handleFetch(request);
+    return shelly1PMOneTimeScheduleSchema.parse(await response.json());
+  }
+
+  public async cancelOneTimeSchedule(deviceName: Shelly1PMDeviceName, scheduleId: string): Promise<void> {
+    const request = new Request(
+      `${this.deviceUrl(deviceName)}/one-time-schedules/${encodeURIComponent(scheduleId)}`,
+      {method: 'DELETE'}
+    );
+    await handleFetch(request);
+  }
+
   public async getRelaySettings(deviceName: Shelly1PMDeviceName): Promise<Shelly1PMRelaySettingsResponse> {
     const request = new Request(`${this.deviceUrl(deviceName)}/settings`, {method: 'GET'});
     const response = await handleFetch(request);
@@ -35,14 +96,14 @@ export class Shelly1PMClient {
     deviceName: Shelly1PMDeviceName,
     schedule: string
   ): Promise<Shelly1PMRelaySettingsResponse> {
-    return this.sendScheduleRequest(deviceName, schedule, 'POST');
+    return await this.sendScheduleRequest(deviceName, schedule, 'POST');
   }
 
   public async removeRelaySchedule(
     deviceName: Shelly1PMDeviceName,
     schedule: string
   ): Promise<Shelly1PMRelaySettingsResponse> {
-    return this.sendScheduleRequest(deviceName, schedule, 'DELETE');
+    return await this.sendScheduleRequest(deviceName, schedule, 'DELETE');
   }
 
   private deviceUrl(deviceName: Shelly1PMDeviceName): string {
